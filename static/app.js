@@ -277,12 +277,14 @@ function renderCard(t) {
   if (ds === "soon") el.classList.add("soon");
 
   const dueTxt = t.due ? `<span class="due ${ds || ""}">🕑 ${formatDue(t.due)}</span>` : "";
+  const attachBadge = t.attachments_count ? `<span class="attach-badge">📎 ${t.attachments_count}</span>` : "";
   el.innerHTML = `
     <div class="card-title">${highlightTags(t.title)}</div>
     <div class="card-meta">
       <span class="priority-dot" style="background:${p.color}" title="${p.label}"></span>
       <span>${p.label}</span>
       ${dueTxt}
+      ${attachBadge}
     </div>`;
 
   el.addEventListener("click", (e) => {
@@ -398,6 +400,8 @@ function openNewTask(columnId) {
   $("task-priority").value = "normal";
   $("task-done").checked = false;
   $("task-delete").classList.add("hidden");
+  $("attach-section").classList.add("hidden");
+  renderAttachments([]);
   fillColumnSelect(columnId);
   $("modal").classList.remove("hidden");
   $("task-title").focus();
@@ -414,6 +418,8 @@ function openEditTask(id) {
   $("task-priority").value = t.priority || "normal";
   $("task-done").checked = !!t.done;
   $("task-delete").classList.remove("hidden");
+  $("attach-section").classList.remove("hidden");
+  loadAttachments();
   fillColumnSelect(t.column_id);
   $("modal").classList.remove("hidden");
 }
@@ -472,6 +478,89 @@ async function deleteTask() {
   }
 }
 
+/* ================= Вложения ================= */
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + " Б";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " КБ";
+  return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
+}
+
+async function loadAttachments() {
+  if (!state.editing || state.editing === "new") { renderAttachments([]); return; }
+  try {
+    const list = await api(`/api/tasks/${state.editing}/attachments`);
+    renderAttachments(list);
+    const t = state.board.tasks.find((x) => x.id === state.editing);
+    if (t) { t.attachments_count = list.length; render(); }
+  } catch (e) {
+    toast("Не удалось загрузить вложения: " + e.message, "overdue");
+  }
+}
+
+function renderAttachments(list) {
+  const box = $("attach-list");
+  box.innerHTML = "";
+  if (!list.length) {
+    box.innerHTML = `<p class="muted">Нет вложений</p>`;
+    return;
+  }
+  for (const a of list) {
+    const item = document.createElement("div");
+    item.className = "attach-item";
+    const isImage = (a.mime || "").startsWith("image/");
+    const thumb = isImage
+      ? `<img class="attach-thumb" src="/api/attachments/${a.id}/data" alt="">`
+      : `<div class="attach-icon">📄</div>`;
+    item.innerHTML = `
+      ${thumb}
+      <div class="attach-info">
+        <div class="attach-name" title="${esc(a.filename)}">${esc(a.filename)}</div>
+        <div class="attach-size">${formatSize(a.size)}</div>
+      </div>
+      <div class="attach-actions">
+        <a class="btn" href="/api/attachments/${a.id}/data" target="_blank" title="Открыть">👁</a>
+        <a class="btn" href="/api/attachments/${a.id}/data?download=1" title="Скачать">⬇</a>
+        <button class="btn danger" data-attach-id="${a.id}" title="Удалить">🗑</button>
+      </div>`;
+    box.appendChild(item);
+  }
+  box.querySelectorAll(".attach-actions .btn.danger").forEach((btn) => {
+    btn.addEventListener("click", () => deleteAttachment(Number(btn.dataset.attachId)));
+  });
+}
+
+async function uploadFiles(files) {
+  if (!files || !files.length) return;
+  if (!state.editing || state.editing === "new") { toast("Сначала сохраните задачу", "soon"); return; }
+  for (const f of files) {
+    try {
+      const buf = await f.arrayBuffer();
+      const res = await fetch(`/api/tasks/${state.editing}/attachments?filename=${encodeURIComponent(f.name)}`, {
+        method: "POST",
+        body: buf,
+      });
+      if (!res.ok) {
+        let msg = "Ошибка " + res.status;
+        try { msg = (await res.json()).error || msg; } catch (e) {}
+        toast(`Не загружен «${f.name}»: ${msg}`, "overdue");
+      }
+    } catch (e) {
+      toast(`Не загружен «${f.name}»: ${e.message}`, "overdue");
+    }
+  }
+  await loadAttachments();
+}
+
+async function deleteAttachment(id) {
+  try {
+    await api(`/api/attachments/${id}`, { method: "DELETE" });
+    await loadAttachments();
+  } catch (e) {
+    toast("Ошибка удаления: " + e.message, "overdue");
+  }
+}
+
 function bindBoardEvents() {
   $("btn-export").addEventListener("click", exportExcel);
   $("btn-clear-filters").addEventListener("click", () => {
@@ -498,6 +587,19 @@ function bindBoardEvents() {
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeModal();
+  });
+
+  $("attach-input").addEventListener("change", (e) => {
+    uploadFiles(e.target.files);
+    e.target.value = "";
+  });
+  const drop = $("attach-drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("drag-over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("drag-over"));
+  drop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    drop.classList.remove("drag-over");
+    uploadFiles(e.dataTransfer.files);
   });
 }
 

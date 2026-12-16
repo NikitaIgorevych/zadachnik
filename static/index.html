@@ -121,6 +121,18 @@
         <label class="checkbox"><input id="task-done" type="checkbox"> Выполнено</label>
       </div>
     </div>
+    <div class="attach-section" id="attach-section">
+      <label>Вложения</label>
+      <div id="attach-list" class="attach-list"></div>
+      <div id="attach-drop" class="attach-drop">
+        <span>Перетащите файлы сюда или</span>
+        <label class="attach-add">
+          выберите файлы
+          <input id="attach-input" type="file" multiple hidden
+                 accept=".jpg,.jpeg,.png,.gif,.webp,.bmp,.svg,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp,.csv,.txt,.rtf,.md,.zip">
+        </label>
+      </div>
+    </div>
     <div class="modal-foot">
       <button id="task-delete" class="btn danger">Удалить</button>
       <div class="spacer"></div>

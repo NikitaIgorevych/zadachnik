@@ -10,7 +10,7 @@ import sys
 import tempfile
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import db as dbmod
 import export as exportmod
@@ -105,6 +105,39 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return {}
 
+    def _read_raw(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0:
+            return b""
+        return self.rfile.read(length)
+
+    def _upload_attachment(self, task_id, filename, data):
+        if not filename:
+            return self._error("Имя файла не указано", 400)
+        ext = dbmod.ext_of(filename)
+        if ext not in dbmod.ALLOWED_EXT:
+            return self._error(f"Тип файла .{ext or '?'} не поддерживается", 400)
+        if not data:
+            return self._error("Файл пуст", 400)
+        if len(data) > dbmod.MAX_ATTACHMENT_SIZE:
+            return self._error("Файл больше 25 МБ", 413)
+        mime = dbmod.MIME_MAP.get(ext, "application/octet-stream")
+        try:
+            att = _state["db"].add_attachment(task_id, filename, mime, data)
+        except KeyError:
+            return self._error("Задача не найдена", 404)
+        return self._json(att, 201)
+
+    def _serve_attachment(self, att, download):
+        data = att["data"]
+        disposition = "attachment" if download else "inline"
+        self.send_response(200)
+        self.send_header("Content-Type", att["mime"] or "application/octet-stream")
+        self.send_header("Content-Disposition", f'{disposition}; filename*=UTF-8\'\'{quote(att["filename"])}')
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def _require_db(self):
         if _state["db"] is None:
             self._error("База данных не открыта", 409)
@@ -182,6 +215,31 @@ class Handler(BaseHTTPRequestHandler):
             self._export_xlsx(filters)
             return
 
+        if path.startswith("/api/tasks/"):
+            seg = path[len("/api/tasks/"):].rstrip("/")
+            if seg.endswith("/attachments"):
+                try:
+                    tid = int(seg[:-len("/attachments")])
+                except ValueError:
+                    return self._error("Неверный id", 400)
+                if not self._require_db():
+                    return
+                return self._json(_state["db"].list_attachments(tid))
+
+        if path.startswith("/api/attachments/"):
+            seg = path[len("/api/attachments/"):].rstrip("/")
+            if seg.endswith("/data"):
+                try:
+                    aid = int(seg[:-len("/data")])
+                except ValueError:
+                    return self._error("Неверный id", 400)
+                if not self._require_db():
+                    return
+                att = _state["db"].get_attachment(aid)
+                if not att:
+                    return self._error("Вложение не найдено", 404)
+                return self._serve_attachment(att, download="download" in qs)
+
         self._error("Неизвестный путь", 404)
 
     def _list_dbs(self):
@@ -227,7 +285,20 @@ class Handler(BaseHTTPRequestHandler):
     # ---- POST ----
     def do_POST(self):
         parsed = urlparse(self.path)
-        path = parsed.path
+        path = parsed.path.rstrip("/")
+        qs = parse_qs(parsed.query)
+
+        if path.startswith("/api/tasks/") and path.endswith("/attachments"):
+            if not self._require_db():
+                return
+            seg = path[len("/api/tasks/"):]
+            try:
+                tid = int(seg[:-len("/attachments")])
+            except ValueError:
+                return self._error("Неверный id", 400)
+            filename = (qs.get("filename", [""])[0] or "").strip()
+            return self._upload_attachment(tid, filename, self._read_raw())
+
         body = self._read_body()
 
         if path == "/api/config":
@@ -380,6 +451,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(_state["db"].delete_column(cid))
             except ValueError as e:
                 return self._error(str(e), 400)
+
+        if path.startswith("/api/attachments/"):
+            if not self._require_db():
+                return
+            seg = path[len("/api/attachments/"):]
+            try:
+                aid = int(seg)
+            except ValueError:
+                return self._error("Неверный id", 400)
+            _state["db"].delete_attachment(aid)
+            return self._json({"ok": True})
 
         return self._error("Неизвестный путь", 404)
 

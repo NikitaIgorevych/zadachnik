@@ -25,6 +25,35 @@ DEFAULT_COLUMNS = [
     ("Готово", "#3fbf6f"),
 ]
 
+ALLOWED_EXT = {
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg",
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+    "odt", "ods", "odp", "csv", "txt", "rtf", "md", "zip",
+}
+
+MIME_MAP = {
+    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+    "gif": "image/gif", "webp": "image/webp", "bmp": "image/bmp",
+    "svg": "image/svg+xml", "pdf": "application/pdf",
+    "doc": "application/msword",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xls": "application/vnd.ms-excel",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "ppt": "application/vnd.ms-powerpoint",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "odt": "application/vnd.oasis.opendocument.text",
+    "ods": "application/vnd.oasis.opendocument.spreadsheet",
+    "odp": "application/vnd.oasis.opendocument.presentation",
+    "csv": "text/csv", "txt": "text/plain", "rtf": "application/rtf",
+    "md": "text/markdown", "zip": "application/zip",
+}
+
+MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024  # 25 МБ
+
+
+def ext_of(filename):
+    return os.path.splitext(filename or "")[1].lstrip(".").lower()
+
 
 def parse_tags(*texts):
     """Собирает уникальные #теги из произвольного числа строк."""
@@ -125,6 +154,15 @@ class Database:
                 updated_at TEXT NOT NULL,
                 completed_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS attachments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                filename TEXT NOT NULL,
+                mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+                size INTEGER NOT NULL DEFAULT 0,
+                data BLOB NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
         self.conn.commit()
@@ -143,6 +181,9 @@ class Database:
         d = dict(row)
         d["done"] = bool(d["done"])
         d["tags"] = parse_tags(d["title"], d["description"])
+        d["attachments_count"] = self.conn.execute(
+            "SELECT COUNT(*) FROM attachments WHERE task_id = ?", (row["id"],)
+        ).fetchone()[0]
         return d
 
     def get_task(self, task_id):
@@ -220,6 +261,52 @@ class Database:
     def delete_task(self, task_id):
         with self._lock:
             self.conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            self.conn.commit()
+
+    # ---- вложения ----
+    def _attachment_dict(self, row, include_data=False):
+        d = {
+            "id": row["id"],
+            "task_id": row["task_id"],
+            "filename": row["filename"],
+            "mime": row["mime"],
+            "size": row["size"],
+            "created_at": row["created_at"],
+        }
+        if include_data:
+            d["data"] = bytes(row["data"])
+        return d
+
+    def add_attachment(self, task_id, filename, mime, data):
+        with self._lock:
+            row = self.conn.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if not row:
+                raise KeyError("Задача не найдена")
+            ts = now_iso()
+            cur = self.conn.execute(
+                "INSERT INTO attachments (task_id, filename, mime, size, data, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (task_id, filename, mime, len(data), data, ts),
+            )
+            self.conn.commit()
+            row = self.conn.execute("SELECT * FROM attachments WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return self._attachment_dict(row)
+
+    def list_attachments(self, task_id):
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM attachments WHERE task_id = ? ORDER BY id", (task_id,)
+            ).fetchall()
+            return [self._attachment_dict(r) for r in rows]
+
+    def get_attachment(self, att_id):
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM attachments WHERE id = ?", (att_id,)).fetchone()
+            return self._attachment_dict(row, include_data=True) if row else None
+
+    def delete_attachment(self, att_id):
+        with self._lock:
+            self.conn.execute("DELETE FROM attachments WHERE id = ?", (att_id,))
             self.conn.commit()
 
     def due_tasks(self, now=None):

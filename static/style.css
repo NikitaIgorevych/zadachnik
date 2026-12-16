@@ -311,3 +311,63 @@ label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px
   .form-grid { grid-template-columns: 1fr; }
   .toolbar-actions { margin-left: 0; width: 100%; }
 }
+
+/* --- Вложения --- */
+.attach-section { margin-top: 14px; }
+.attach-list { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 10px; }
+.attach-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.attach-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  background: var(--bg-2);
+  flex: 0 0 auto;
+}
+.attach-icon {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  background: var(--bg-2);
+  border-radius: 6px;
+  flex: 0 0 auto;
+}
+.attach-info { flex: 1 1 auto; min-width: 0; }
+.attach-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-size { color: var(--muted); font-size: 12px; }
+.attach-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+.attach-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  flex-wrap: wrap;
+}
+.attach-drop.drag-over { border-color: var(--accent); color: var(--text); background: var(--bg-hover); }
+.attach-add { color: var(--accent); cursor: pointer; }
+.attach-add:hover { text-decoration: underline; }
+.attach-badge {
+  background: var(--bg-3);
+  color: var(--muted);
+  border-radius: 10px;
+  font-size: 12px;
+  padding: 1px 7px;
+  margin-left: 4px;
+}

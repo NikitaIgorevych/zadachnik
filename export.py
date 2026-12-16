@@ -9,7 +9,7 @@ from openpyxl.utils import get_column_letter
 
 import db as dbmod
 
-HEADERS = ["Текст", "Описание", "Теги", "Колонка", "Срочность", "Дедлайн", "Создано", "Завершено", "Статус"]
+HEADERS = ["Текст", "Описание", "Теги", "Вложения", "Колонка", "Срочность", "Дедлайн", "Создано", "Завершено", "Статус"]
 
 PRIORITY_COLORS = {
     "critical": "FF6B6B",
@@ -49,10 +49,12 @@ def export_to_xlsx(database, filters, out_path):
 
     for r, t in enumerate(tasks, start=2):
         col_title = cols.get(t["column_id"], {}).get("title", "")
+        attach_names = [a["filename"] for a in database.list_attachments(t["id"])]
         values = [
             t["title"],
             t.get("description", ""),
             ", ".join(t["tags"]),
+            ", ".join(attach_names),
             col_title,
             dbmod.PRIORITIES.get(t["priority"], t["priority"]),
             _fmt(t.get("due")),
@@ -67,7 +69,7 @@ def export_to_xlsx(database, filters, out_path):
         if prio in PRIORITY_COLORS:
             ws.cell(row=r, column=5).font = Font(color=PRIORITY_COLORS[prio], bold=True)
 
-    widths = [40, 40, 20, 14, 14, 16, 16, 16, 12]
+    widths = [40, 40, 20, 20, 14, 14, 16, 16, 16, 12]
     for i, w in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = w
     ws.freeze_panes = "A2"
