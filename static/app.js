@@ -163,10 +163,27 @@ function bindSelectEvents() {
     }
   });
 
-  $("btn-open-path").addEventListener("click", async () => {
-    const path = $("open-path").value.trim();
-    if (!path) { toast("Введите путь", "soon"); return; }
-    await openDbPath(path);
+  $("btn-browse-dir").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/dirs/pick", { method: "POST" });
+      if (r.path) {
+        $("sync-dir").value = r.path;
+        await api("/api/config", { method: "POST", body: JSON.stringify({ syncDir: r.path }) });
+        toast("Папка сохранена");
+        await loadSelectScreen();
+      }
+    } catch (e) {
+      toast("Ошибка: " + e.message, "overdue");
+    }
+  });
+
+  $("btn-browse-db").addEventListener("click", async () => {
+    try {
+      const r = await api("/api/dbs/pick", { method: "POST" });
+      if (r.path) await openDbPath(r.path);
+    } catch (e) {
+      toast("Ошибка: " + e.message, "overdue");
+    }
   });
 
   $("btn-switch").addEventListener("click", async () => {

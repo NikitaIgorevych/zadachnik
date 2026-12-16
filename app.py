@@ -6,6 +6,7 @@ import datetime
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import webbrowser
@@ -137,6 +138,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _pick_path(self, mode):
+        script = os.path.join(BASE_DIR, "picker.py")
+        kwargs = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        try:
+            proc = subprocess.run(
+                [sys.executable, script, mode],
+                capture_output=True,
+                timeout=300,
+                **kwargs,
+            )
+            return proc.stdout.decode("utf-8", "replace").strip()
+        except Exception:
+            return ""
 
     def _require_db(self):
         if _state["db"] is None:
@@ -298,6 +315,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error("Неверный id", 400)
             filename = (qs.get("filename", [""])[0] or "").strip()
             return self._upload_attachment(tid, filename, self._read_raw())
+
+        if path == "/api/dirs/pick":
+            return self._json({"path": self._pick_path("dir")})
+
+        if path == "/api/dbs/pick":
+            return self._json({"path": self._pick_path("file")})
 
         body = self._read_body()
 
